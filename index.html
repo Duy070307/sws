@@ -1,0 +1,644 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>SWS WEB – A1→B2</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>tailwind.config = { darkMode: 'class' };</script>
+  <style>
+    html,body{height:100%} body{background:#0f172a}
+    @media (prefers-color-scheme: light){ body{background:#f8fafc} }
+  </style>
+  <!-- React 18 + ReactDOM + Babel -->
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+  <script crossorigin src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+</head>
+<body class="text-slate-900 dark:text-slate-100">
+  <div id="root"></div>
+
+  <!-- Dùng Babel để chạy JSX ngay trong trình duyệt -->
+  <script type="text/babel" data-presets="env,react">
+    const { useEffect, useMemo, useRef, useState } = React;
+
+    // ---------------------------- Utilities ----------------------------
+    const STORAGE_KEY   = "dt-deutsch-lernweb-v1";          // user modules
+    const ATTEMPTS_KEY  = "dt-deutsch-lernweb-v1-attempts"; // quiz attempts
+    const PROFILE_KEY   = "dt-deutsch-student-profile";     // {name, group}
+    const LEVELS = ["A1.1","A1.2","A2.1","A2.2","B1.1","B1.2","B2.1","B2.2"];
+
+    const cls = (...xs) => xs.filter(Boolean).join(" ");
+    const nowLabel = () => { const d=new Date(), pad=n=>String(n).padStart(2,"0");
+      return `${pad(d.getDate())}/${pad(d.getMonth()+1)}/${d.getFullYear()} ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+    const safeParseJSON = (s,f=null)=>{ try{return JSON.parse(s)}catch{ return f} };
+    function download(filename, text, type='application/json'){
+      const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([text],{type}));
+      a.download=filename; a.click(); URL.revokeObjectURL(a.href);
+    }
+    function toCSV(rows){
+      const esc = v => '"' + String(v ?? '').replaceAll('"','""') + '"';
+      const header = ["date","student","group","level","moduleId","moduleTitle","score","total","percent"].map(esc).join(",");
+      const body = rows.map(r => [r.date, r.studentName, r.group || '', r.level, r.moduleId, r.moduleTitle, r.correct, r.total, Math.round(r.percent)].map(esc).join(",")).join("\n");
+      return header + "\n" + body;
+    }
+    const uid = ()=> `${Date.now()}-${Math.random().toString(36).slice(2,8)}`;
+
+    // ---------------------------- Default Content ----------------------------
+    const DEFAULT_DATA = {
+      "A1.2": {
+        modules: [{
+          id: "a12-pronouns-cases",
+          title: "Đại từ nhân xưng – Nominativ / Akkusativ / Dativ",
+          description: "Ôn nhanh đại từ nhân xưng theo 3 cách + làm bài tập kiểm tra.",
+          theoryHtml: `
+            <div class="space-y-4">
+              <p class="text-sm text-slate-700 dark:text-slate-300">
+                <strong>Nominativ</strong> = Chủ ngữ. <strong>Akkusativ</strong> = Tân ngữ trực tiếp. <strong>Dativ</strong> = Tân ngữ gián tiếp.
+              </p>
+              <div class="overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-700">
+                <table class="min-w-[720px] w-full text-sm">
+                  <thead>
+                    <tr class="bg-slate-50 dark:bg-slate-800/60 text-slate-600 dark:text-slate-300">
+                      <th class="p-3 text-left font-semibold">Ngôi</th>
+                      <th class="p-3 text-left font-semibold">Nominativ</th>
+                      <th class="p-3 text-left font-semibold">Akkusativ</th>
+                      <th class="p-3 text-left font-semibold">Dativ</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    ${[
+                      ["ich","ich","mich","mir"],
+                      ["du","du","dich","dir"],
+                      ["er","er","ihn","ihm"],
+                      ["sie (cô ấy)","sie","sie","ihr"],
+                      ["es","es","es","ihm"],
+                      ["wir","wir","uns","uns"],
+                      ["ihr (các bạn)","ihr","euch","euch"],
+                      ["sie (họ)","sie","sie","ihnen"],
+                      ["Sie (Ngài)","Sie","Sie","Ihnen"],
+                    ].map(r => `
+                      <tr class="border-t border-slate-100 dark:border-slate-700/50">
+                        <td class="p-3 font-medium">${r[0]}</td>
+                        <td class="p-3">${r[1]}</td>
+                        <td class="p-3">${r[2]}</td>
+                        <td class="p-3">${r[3]}</td>
+                      </tr>`).join("")}
+                  </tbody>
+                </table>
+              </div>
+              <div class="text-xs text-slate-500 dark:text-slate-400">
+                <p><span class="font-semibold">Mẹo:</span> Giới từ + Akk: <em>für, ohne, gegen, um, durch</em>; + Dat: <em>aus, bei, mit, nach, seit, von, zu</em>. Động từ + Dat: <em>helfen, danken, gefallen, gehören, antworten, gratulieren</em>; + Akk: <em>sehen, kennen, finden, fragen, besuchen</em>.</p>
+              </div>
+            </div>
+          `,
+          exercises: [
+            {id:"q1",type:"mcq",question:"___ heiße Duy.",choices:["ich","mich","mir"],answer:"ich"},
+            {id:"q2",type:"mcq",question:"Kannst du ___ hören?",choices:["mich","mir","ich"],answer:"mich"},
+            {id:"q3",type:"mcq",question:"Er gibt ___ das Buch.",choices:["mich","mir","ich"],answer:"mir"},
+            {id:"q4",type:"mcq",question:"Wir besuchen ___ (er).",choices:["ihn","ihm","er"],answer:"ihn"},
+            {id:"q5",type:"mcq",question:"Ich danke ___ (du).",choices:["dir","dich","du"],answer:"dir"},
+            {id:"q6",type:"mcq",question:"Ich liebe ___ (sie – cô ấy).",choices:["sie","ihr","Sie"],answer:"sie"},
+            {id:"q7",type:"mcq",question:"Passt das Geschenk ___ (ihr)?",choices:["euch","ihr","eure"],answer:"euch"},
+            {id:"q8",type:"mcq",question:"Der Lehrer fragt ___ (ihr).",choices:["euch","euer","ihr"],answer:"euch"},
+            {id:"q9",type:"mcq",question:"Die Oma hilft ___ (wir).",choices:["uns","wir","unsere"],answer:"uns"},
+            {id:"q10",type:"mcq",question:"Ich sehe ___ (Sie – Ngài).",choices:["Sie","Ihnen","Du"],answer:"Sie"},
+            {id:"q11",type:"mcq",question:"Der Arzt gibt ___ ein Rezept (Sie).",choices:["Ihnen","Sie","Euch"],answer:"Ihnen"},
+            {id:"q12",type:"fill",question:"Er kennt ___ (es).",answer:"es"},
+            {id:"q13",type:"fill",question:"___ kommen aus Vietnam. (wir)",answer:"wir"},
+            {id:"q14",type:"fill",question:"Kann sie ___ helfen? (du)",answer:"dir"},
+            {id:"q15",type:"mcq",question:"Kannst du ___ (wir) besuchen?",choices:["uns","wir","unsere"],answer:"uns"},
+            {id:"q16",type:"mcq",question:"Das passt ___ (sie – cô ấy) nicht.",choices:["ihr","sie","ihn"],answer:"ihr"},
+            {id:"q17",type:"mcq",question:"Ich habe ein Geschenk für ___ (du).",choices:["dich","dir","du"],answer:"dich"},
+            {id:"q18",type:"mcq",question:"Er spricht mit ___ (ich).",choices:["mir","mich","ich"],answer:"mir"},
+            {id:"q19",type:"mcq",question:"Der Lehrer erklärt ___ die Aufgabe (sie – họ).",choices:["ihnen","sie","ihr"],answer:"ihnen"},
+            {id:"q20",type:"fill",question:"Sie sieht ___ (er) heute nicht.",answer:"ihn"},
+            {id:"q21",type:"fill",question:"Wir danken ___ (ihr – các bạn).",answer:"euch"},
+            {id:"q22",type:"mcq",question:"Gehört das Buch ___ (du)?",choices:["dir","dich","du"],answer:"dir"},
+            {id:"q23",type:"mcq",question:"Ohne ___ gehe ich nicht. (du)",choices:["dich","dir","du"],answer:"dich"},
+            {id:"q24",type:"fill",question:"Ich gebe ___ (sie – cô ấy) den Schlüssel.",answer:"ihr"},
+            {id:"q25",type:"fill",question:"Kann ich ___ helfen? (Sie – Ngài)",answer:"Ihnen"},
+            {id:"q26",type:"mcq",question:"Er besucht ___ morgen. (Sie – Ngài)",choices:["Sie","Ihnen","Euch"],answer:"Sie"},
+            {id:"q27",type:"mcq",question:"Ich finde ___ rất nett. (sie – cô ấy)",choices:["sie","ihr","ihr(e)"],answer:"sie"},
+            {id:"q28",type:"mcq",question:"Er kommt mit ___ nach Hause (ihr).",choices:["euch","ihr","euer"],answer:"euch"},
+            {id:"q29",type:"fill",question:"Sie fragt ___ nach dem Weg. (er)",answer:"ihn"},
+            {id:"q30",type:"fill",question:"Wir geben ___ Blumen. (sie – họ)",answer:"ihnen"},
+            {id:"q31",type:"mcq",question:"__ geht es gut.",choices:["Mir","Mich","Ich"],answer:"Mir"},
+            {id:"q32",type:"mcq",question:"Der Arzt hilft ___ (sie – cô ấy).",choices:["ihr","sie","ihn"],answer:"ihr"},
+            {id:"q33",type:"fill",question:"Kannst du ___ sehen? (wir)",answer:"uns"},
+            {id:"q34",type:"fill",question:"Das schmeckt ___ nicht. (er)",answer:"ihm"},
+            {id:"q35",type:"mcq",question:"Ich habe ___ không verstanden. (ihr)",choices:["euch","ihr","eure"],answer:"euch"},
+            {id:"q36",type:"mcq",question:"Er schreibt ___ eine E-Mail. (du)",choices:["dir","dich","du"],answer:"dir"},
+            {id:"q37",type:"fill",question:"Ich rufe ___ später an. (sie – họ)",answer:"sie"},
+            {id:"q38",type:"fill",question:"Sie gibt ___ einen Kaffee. (wir)",answer:"uns"},
+            {id:"q39",type:"mcq",question:"Er wartet auf ___ (sie – cô ấy).",choices:["sie","ihr","ihr(e)"],answer:"sie"},
+            {id:"q40",type:"mcq",question:"Das gefällt ___ (ich) rất.",choices:["mir","mich","ich"],answer:"mir"},
+            {id:"q41",type:"fill",question:"Ich treffe ___ um 8 Uhr. (er)",answer:"ihn"},
+            {id:"q42",type:"fill",question:"Können Sie ___ helfen? (ich)",answer:"mir"},
+            {id:"q43",type:"mcq",question:"Sie erzählt ___ eine Geschichte. (ihr)",choices:["euch","ihr","eure"],answer:"euch"},
+            {id:"q44",type:"mcq",question:"Er nimmt ___ mit. (sie – cô ấy)",choices:["sie","ihr","ihn"],answer:"sie"},
+            {id:"q45",type:"fill",question:"Ich suche ___ (du).",answer:"dich"},
+            {id:"q46",type:"mcq",question:"Seit gestern tut ___ der Kopf weh. (ich)",choices:["mir","mich","ich"],answer:"mir"},
+            {id:"q47",type:"fill",question:"Wir kaufen ___ ein Ticket. (Sie – Ngài)",answer:"Ihnen"},
+            {id:"q48",type:"mcq",question:"Das ist für ___ (er).",choices:["ihn","ihm","er"],answer:"ihn"},
+            {id:"q49",type:"mcq",question:"Ich antworte ___ später. (sie – cô ấy)",choices:["ihr","sie","ihn"],answer:"ihr"},
+            {id:"q50",type:"fill",question:"Er gratuliert ___ zum Geburtstag. (du)",answer:"dir"},
+            {id:"q51",type:"mcq",question:"Kann ich ___ sehen? (ihr)",choices:["euch","ihr","eure"],answer:"euch"},
+            {id:"q52",type:"mcq",question:"Die Kinder danken ___ (wir).",choices:["uns","wir","unser"],answer:"uns"},
+            {id:"q53",type:"fill",question:"Ich bringe ___ das Essen. (sie – cô ấy)",answer:"ihr"},
+            {id:"q54",type:"fill",question:"Wir besuchen ___ heute Abend. (sie – họ)",answer:"sie"},
+            {id:"q55",type:"mcq",question:"Er erzählt ___ von der Reise. (ich)",choices:["mir","mich","ich"],answer:"mir"},
+            {id:"q56",type:"mcq",question:"Der Film gefällt ___ nicht. (sie – họ)",choices:["ihnen","sie","ihr"],answer:"ihnen"},
+            {id:"q57",type:"fill",question:"Ohne ___ fahre ich nicht. (Sie – Ngài)",answer:"Sie"},
+            {id:"q58",type:"fill",question:"Siehst du ___? (ich)",answer:"mich"},
+            {id:"q59",type:"mcq",question:"Ich gebe ___ mein Handy. (er)",choices:["ihm","ihn","er"],answer:"ihm"},
+            {id:"q60",type:"mcq",question:"__ kommt später. (sie – cô ấy)",choices:["sie","ihr","ihn"],answer:"sie"},
+          ]
+        }]
+      }
+    };
+
+    // ---------------------------- Data Layer ----------------------------
+    function useAppData(){
+      const [userData, setUserData] = useState({});
+      useEffect(()=>{ const raw=localStorage.getItem(STORAGE_KEY);
+        if (raw){ const parsed=safeParseJSON(raw,{}); if (parsed && typeof parsed==='object') setUserData(parsed); }
+      },[]);
+      useEffect(()=>{ localStorage.setItem(STORAGE_KEY, JSON.stringify(userData)); },[userData]);
+
+      const getLevel = (lvl) => {
+        const base = DEFAULT_DATA[lvl] || { modules: [] };
+        const extra = userData[lvl] || { modules: [] };
+        return { modules: [...(base.modules||[]), ...(extra.modules||[])] };
+      };
+      const addModule = (level, module) => {
+        setUserData(prev => {
+          const lvl = prev[level] || { modules: [] };
+          return { ...prev, [level]: { modules: [...lvl.modules, module] } };
+        });
+      };
+      return { getLevel, addModule, userData, setUserData };
+    }
+
+    function useAttempts(){
+      const [attempts, setAttempts] = useState([]);
+      useEffect(()=>{ const raw=localStorage.getItem(ATTEMPTS_KEY);
+        if (raw){ const parsed=safeParseJSON(raw,[]); if (Array.isArray(parsed)) setAttempts(parsed); }
+      },[]);
+      useEffect(()=>{ localStorage.setItem(ATTEMPTS_KEY, JSON.stringify(attempts)); },[attempts]);
+      const addAttempt = (att) => setAttempts(prev => [{...att}, ...prev]);
+      const importAttempts = (items) => {
+        const arr = Array.isArray(items) ? items : [items];
+        setAttempts(prev => {
+          const ids = new Set(prev.map(x=>x.id));
+          const merged = [...prev];
+          for (const a of arr){ if (!a || !a.id) continue; if (!ids.has(a.id)){ merged.push(a); ids.add(a.id); } }
+          return merged.sort((a,b)=> new Date(b.date) - new Date(a.date));
+        });
+      };
+      return { attempts, addAttempt, importAttempts };
+    }
+
+    function useProfile(){
+      const [profile, setProfile] = useState({ name: "", group: "" });
+      useEffect(()=>{ const raw=localStorage.getItem(PROFILE_KEY); if (raw){ const p=safeParseJSON(raw,null); if (p) setProfile(p); } },[]);
+      useEffect(()=>{ localStorage.setItem(PROFILE_KEY, JSON.stringify(profile)); },[profile]);
+      return { profile, setProfile };
+    }
+
+    // ---------------------------- UI Components ----------------------------
+    function Header({ onExport, onToggleScores, showScores }){
+      return (
+        <header className="sticky top-0 z-10 backdrop-blur bg-gradient-to-r from-sky-50/70 via-white/70 to-fuchsia-50/70 dark:from-slate-900/60 dark:via-slate-900/60 dark:to-slate-900/60 border-b border-slate-200/60 dark:border-slate-800">
+          <div className="max-w-6xl mx-auto px-4 py-4 flex items-center gap-3">
+            <img src="https://scontent.fdad3-5.fna.fbcdn.net/v/t39.30808-6/351168020_220210337465781_5832177329809867876_n.jpg?_nc_cat=107&ccb=1-7&_nc_sid=6ee11a&_nc_eui2=AeE8ri8y6CHw2llmJE1TX21ANpJNok7IC302kk2iTsgLfVlRVsnQpOeRTWLGovAIkhcCLKwOeqclIHJxk6ddZe7S&_nc_ohc=UAtJnKcitqEQ7kNvwGgMgtT&_nc_oc=AdmRcwZ3c-4szDL_H49T8t-Heb8B3ueS853Za1eVBaLmF32AMrM0XLvrRTpiuXKlLII&_nc_zt=23&_nc_ht=scontent.fdad3-5.fna&_nc_gid=i19aIWwBXyqVDdPYmuzpKA&oh=00_AfUt0y5uT8fGuwW4hg46z2ZYOkIqQimW5LFLGVkTQx1fig&oe=68AA5524" alt="SWS WEB logo" className="w-10 h-10 rounded-2xl object-cover shadow-lg border border-slate-200 dark:border-slate-700" loading="lazy" />
+            <div className="flex-1">
+              <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-800 dark:text-white">SWS WEB</h1>
+              <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">Học tiếng Đức theo cấp độ • Upload bài tập • Lưu & tổng hợp điểm</p>
+            </div>
+            <div className="flex items-center gap-2">
+              <button onClick={onToggleScores} className={cls("px-3 py-2 rounded-xl text-sm font-medium border", showScores?"bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900":"bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700")}>
+                {showScores?"Đóng bảng điểm":"Bảng điểm"}
+              </button>
+              <button onClick={onExport} className="px-3 py-2 rounded-xl text-sm font-medium bg-slate-900 text-white dark:bg-white dark:text-slate-900 shadow hover:opacity-90">Xuất backup JSON</button>
+            </div>
+          </div>
+        </header>
+      );
+    }
+
+    function ModuleCard({ module, onOpen }){
+      return (
+        <div className="group rounded-2xl p-5 bg-white/80 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800 shadow-sm hover:shadow-md hover:-translate-y-0.5 transition">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h3 className="text-lg font-bold text-slate-800 dark:text-white">{module.title}</h3>
+              {module.description && <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">{module.description}</p>}
+            </div>
+            <span className="text-[10px] px-2 py-1 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700">{module.exercises?.length || 0} câu</span>
+          </div>
+          <div className="mt-4"><button onClick={onOpen} className="px-3 py-2 rounded-xl text-sm font-semibold bg-gradient-to-r from-sky-500 to-fuchsia-500 text-white shadow hover:opacity-90">Vào học</button></div>
+        </div>
+      );
+    }
+
+    function UploadPanel({ level, onAddModule }){
+      const [importLevel, setImportLevel] = useState(level || LEVELS[0]);
+      const [status, setStatus] = useState("");
+      const fileInputRef = useRef(null);
+      useEffect(()=>setImportLevel(level), [level]);
+
+      const parseCSV = (text) => {
+        const lines = text.split(/\r?\n/).filter(Boolean);
+        const rows = [];
+        for (let i=0;i<lines.length;i++){
+          const raw = lines[i];
+          const cols = []; let cur=""; let inQ=false;
+          for (let ch of raw){
+            if (ch === '"'){ inQ=!inQ; continue; }
+            if (ch === ',' && !inQ){ cols.push(cur.trim()); cur=""; }
+            else { cur += ch; }
+          }
+          cols.push(cur.trim());
+          const [question, choicesStr, answer, explanation, type] = cols;
+          const choices = choicesStr ? choicesStr.split('|').map(s=>s.trim()).filter(Boolean) : [];
+          rows.push({ question, choices, answer, explanation, type: type || (choices.length ? 'mcq' : 'fill') });
+        }
+        return rows.filter(r => r.question && r.answer);
+      };
+
+      const handleFile = async (file) => {
+        setStatus("Đang đọc tệp…");
+        const text = await file.text();
+        let newModule = null;
+        if (file.name.toLowerCase().endsWith('.json')){
+          const obj = safeParseJSON(text, null);
+          if (!obj){ setStatus("JSON không hợp lệ."); return; }
+          if (Array.isArray(obj)){
+            newModule = { id: `upload-${Date.now()}`, title: `Uploaded set (${nowLabel()})`, description: "Bộ bài tập đã tải lên", exercises: obj };
+          } else if (obj.modules && Array.isArray(obj.modules)){
+            newModule = { ...obj.modules[0], id: obj.modules[0]?.id || `upload-${Date.now()}` };
+          } else if (obj.exercises && Array.isArray(obj.exercises)){
+            newModule = { id: obj.id || `upload-${Date.now()}`, title: obj.title || `Uploaded set (${nowLabel()})`, description: obj.description || "Bộ bài tập đã tải lên", exercises: obj.exercises };
+          } else { setStatus("JSON không đúng schema."); return; }
+        } else if (file.name.toLowerCase().endsWith('.csv')){
+          const rows = parseCSV(text); if (!rows.length){ setStatus("CSV trống hoặc sai."); return; }
+          newModule = { id: `upload-${Date.now()}`, title: `CSV upload (${nowLabel()})`, description: "Bộ bài tập nhập từ CSV", exercises: rows };
+        } else { setStatus("Chỉ hỗ trợ .json hoặc .csv"); return; }
+        onAddModule(importLevel, newModule);
+        setStatus(`Đã thêm vào ${importLevel}: ${newModule.title}`);
+        if (fileInputRef.current) fileInputRef.current.value="";
+      };
+
+      return (
+        <div className="rounded-2xl border border-dashed border-slate-300 dark:border-slate-700 p-4 bg-white/60 dark:bg-slate-900/40">
+          <div className="flex flex-wrap items-center gap-3">
+            <select value={importLevel} onChange={(e)=>setImportLevel(e.target.value)} className="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm">
+              {LEVELS.map(l => <option key={l} value={l}>{l}</option>)}
+            </select>
+            <input ref={fileInputRef} type="file" accept=".json,.csv" onChange={e=>{const f=e.target.files?.[0]; if (f) handleFile(f);}} className="text-sm" />
+            <span className="text-xs text-slate-500 dark:text-slate-400">Tải .json hoặc .csv. Xem hướng dẫn format bên dưới.</span>
+          </div>
+          <details className="mt-3 text-xs text-slate-600 dark:text-slate-300">
+            <summary className="cursor-pointer font-semibold">Hướng dẫn nhanh</summary>
+            <div className="mt-2 space-y-1">
+              <p><strong>JSON (đơn giản):</strong> <code>[{"{ question, choices?, answer, explanation?, type? }"}]</code></p>
+              <p><strong>JSON (module):</strong> <code>{"{ title, description?, exercises:[...] }"}</code></p>
+              <p><strong>CSV:</strong> <code>question,choices,answer,explanation,type</code> (choices ngăn bằng dấu |)</p>
+            </div>
+          </details>
+        </div>
+      );
+    }
+
+    function LessonView({ level, module, onBack, onSaveAttempt }){
+      const [tab, setTab] = useState('theory');
+      return (
+        <div className="max-w-4xl mx-auto px-4 mt-6">
+          <button onClick={onBack} className="text-sm text-slate-600 dark:text-slate-300 hover:underline">← Quay lại danh sách</button>
+          <h2 className="mt-2 text-2xl font-bold text-slate-800 dark:text-white">{module.title}</h2>
+          {module.description && <p className="mt-1 text-slate-600 dark:text-slate-300">{module.description}</p>}
+          <div className="mt-4 flex gap-2">
+            <button onClick={()=>setTab('theory')} className={cls("px-3 py-2 rounded-xl text-sm font-semibold border", tab==='theory'?"bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900":"bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700")}>Lý thuyết</button>
+            <button onClick={()=>setTab('quiz')} className={cls("px-3 py-2 rounded-xl text-sm font-semibold border", tab==='quiz'?"bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900":"bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700")}>Làm bài tập</button>
+          </div>
+          {tab==='theory'
+            ? <div className="mt-4 prose prose-sm dark:prose-invert max-w-none" dangerouslySetInnerHTML={{ __html: module.theoryHtml || '<p>Chưa có nội dung lý thuyết.</p>' }} />
+            : <QuizView level={level} module={module} exercises={module.exercises||[]} onSaveAttempt={onSaveAttempt} />
+          }
+        </div>
+      );
+    }
+
+    function QuizView({ level, module, exercises, onSaveAttempt }){
+      const { profile, setProfile } = useProfile();
+      const [answers, setAnswers] = useState({});
+      const [checked, setChecked] = useState(false);
+      const [saved, setSaved] = useState(false);
+
+      const correctCount = useMemo(()=>{
+        if (!checked) return 0;
+        return exercises.reduce((acc,q,idx)=>{
+          const key = q.id || `q_${idx}`;
+          const a = (answers[key] ?? "").trim();
+          const ok = String(q.answer).trim();
+          return acc + (a.toLowerCase() === ok.toLowerCase() ? 1 : 0);
+        },0);
+      },[checked,answers,exercises]);
+
+      const setAns = (key,val)=> setAnswers(prev => ({...prev, [key]: val}));
+      const reset = ()=>{ setAnswers({}); setChecked(false); setSaved(false); window.scrollTo({top:0,behavior:'smooth'}); };
+
+      const handleCheck = ()=>{
+        if (!profile.name.trim()){ alert('Vui lòng nhập Tên học sinh trước khi chấm điểm.'); return; }
+        setChecked(true);
+        if (!saved){
+          const attempt = {
+            type:'attempt', id:uid(), date:new Date().toISOString(),
+            studentName: profile.name.trim(), group: profile.group?.trim() || '',
+            level, moduleId: module.id, moduleTitle: module.title,
+            total: exercises.length, correct: exercises.reduce((acc,q,idx)=>{
+              const key = q.id || `q_${idx}`; const a = (answers[key] ?? "").trim();
+              const ok = String(q.answer).trim(); return acc + (a.toLowerCase()===ok.toLowerCase()?1:0);
+            },0)
+          };
+          attempt.percent = (attempt.correct/Math.max(1,attempt.total))*100;
+          onSaveAttempt(attempt); setSaved(true);
+        }
+      };
+
+      const exportThisAttempt = ()=>{
+        if (!checked){ alert('Hãy chấm điểm trước.'); return; }
+        const obj = {
+          type:'attempt', id:uid(), date:new Date().toISOString(),
+          studentName: profile.name.trim() || 'Unknown', group: profile.group?.trim() || '',
+          level, moduleId: module.id, moduleTitle: module.title,
+          total: exercises.length, correct: correctCount,
+          percent: (correctCount/Math.max(1,exercises.length))*100,
+        };
+        download(`attempt-${module.id}-${Date.now()}.json`, JSON.stringify(obj,null,2));
+      };
+
+      return (
+        <div className="mt-4">
+          <div className="rounded-2xl border border-slate-200 dark:border-slate-800 p-4 bg-white/70 dark:bg-slate-900/60">
+            <h4 className="font-semibold">Thông tin học sinh</h4>
+            <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <input value={profile.name} onChange={(e)=>setProfile(p=>({...p, name: e.target.value}))} placeholder="Tên học sinh (bắt buộc)" className="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900" />
+              <input value={profile.group} onChange={(e)=>setProfile(p=>({...p, group: e.target.value}))} placeholder="Lớp/Nhóm (tùy chọn)" className="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900" />
+            </div>
+          </div>
+
+          <div className="mt-4 flex items-center justify-between">
+            <p className="text-sm text-slate-600 dark:text-slate-300">{exercises.length} câu hỏi</p>
+            <div className="flex gap-2">
+              <button onClick={handleCheck} className="px-3 py-2 rounded-xl text-sm font-semibold bg-emerald-600 text-white shadow hover:opacity-90">Chấm điểm</button>
+              <button onClick={reset} className="px-3 py-2 rounded-xl text-sm font-semibold border border-slate-300 dark:border-slate-700">Làm lại</button>
+            </div>
+          </div>
+
+          <div className="mt-4 space-y-4">
+            {exercises.map((q,idx)=>{
+              const key = q.id || `q_${idx}`;
+              const user = answers[key] ?? "";
+              const isCorrect = checked && user.trim().toLowerCase() === String(q.answer).trim().toLowerCase();
+              const isWrong = checked && !isCorrect;
+              return (
+                <div key={key} className={cls("rounded-2xl border p-4 bg-white/80 dark:bg-slate-900/60", isCorrect?"border-emerald-400":"border-slate-200 dark:border-slate-800", isWrong && "border-rose-400")}>
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="text-sm sm:text-base text-slate-800 dark:text-slate-100 font-medium">
+                      <span className="text-slate-400 mr-2">{idx+1}.</span>{q.question}
+                    </div>
+                    {checked && (
+                      <span className={cls("text-xs px-2 py-1 rounded-full border", isCorrect?"bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-900/30 dark:text-emerald-300 dark:border-emerald-800":"bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-900/30 dark:text-rose-300 dark:border-rose-800")}>{isCorrect?"Đúng":"Sai"}</span>
+                    )}
+                  </div>
+                  <div className="mt-3">
+                    {(q.type === 'fill' || (!q.choices || !q.choices.length)) ? (
+                      <input value={user} onChange={(e)=>setAns(key, e.target.value)} placeholder="Điền đáp án…" className="w-full px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900" />
+                    ) : (
+                      <div className="flex flex-wrap gap-2">
+                        {q.choices.map((c,i)=>(
+                          <button key={i} onClick={()=>setAns(key,c)} className={cls("px-3 py-2 rounded-xl border text-sm", user===c?"bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900":"bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700")}>{c}</button>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                  {checked && (
+                    <div className="mt-2 text-xs text-slate-600 dark:text-slate-300">
+                      <p><span className="font-semibold">Đáp án:</span> {String(q.answer)}</p>
+                      {q.explanation && <p className="mt-0.5">{q.explanation}</p>}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+
+          {checked && (
+            <div className="mt-6 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 bg-gradient-to-r from-emerald-50/80 to-sky-50/80 dark:from-slate-800/60 dark:to-slate-800/60">
+              <p className="text-sm font-semibold text-slate-800 dark:text-slate-100">Kết quả: {correctCount}/{exercises.length} đúng ({Math.round((correctCount/Math.max(1,exercises.length))*100)}%)</p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <span className="text-xs px-2 py-1 rounded-full bg-emerald-100 text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800">Đã lưu vào Bảng điểm</span>
+                <button onClick={exportThisAttempt} className="text-xs px-3 py-1.5 rounded-xl border border-slate-300 dark:border-slate-700">Tải kết quả (.json)</button>
+              </div>
+            </div>
+          )}
+        </div>
+      );
+    }
+
+    function LevelView({ level, data, onBack, onAddModule, onOpenModule, openModule }){
+      if (openModule){
+        return <LessonView level={level} module={openModule} onBack={()=>onOpenModule(null)} onSaveAttempt={(att)=>onAddModule('__ATTEMPT__', att)} />;
+      }
+      return (
+        <div className="max-w-6xl mx-auto px-4 mt-6">
+          <button onClick={onBack} className="text-sm text-slate-600 dark:text-slate-300 hover:underline">← Quay lại cấp độ</button>
+          <div className="mt-2 flex items-center justify-between">
+            <h2 className="text-2xl font-bold text-slate-800 dark:text-white">{level}</h2>
+            <span className="text-xs px-2 py-1 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-500 dark:text-slate-400 border border-slate-200 dark:border-slate-700">{data.modules.length} học phần</span>
+          </div>
+          <div className="mt-4"><UploadPanel level={level} onAddModule={(lvl,mod)=>onAddModule(lvl,mod)} /></div>
+          <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            {data.modules.length ? data.modules.map((m,i)=>(
+              <ModuleCard key={m.id || i} module={m} onOpen={()=>onOpenModule(m)} />
+            )) : (
+              <div className="text-sm text-slate-600 dark:text-slate-300">Chưa có học phần. Hãy tải bài tập lên bằng khung trên.</div>
+            )}
+          </div>
+        </div>
+      );
+    }
+
+    // ---------------------------- Scoreboard (no delete button) ----------------------------
+    function Scoreboard({ attempts, onImport }){
+      const [filterLevel, setFilterLevel] = useState('');
+      const [search, setSearch] = useState('');
+      const fileRef = useRef(null);
+
+      const filtered = attempts.filter(a =>
+        (!filterLevel || a.level === filterLevel) &&
+        (!search || a.studentName.toLowerCase().includes(search.toLowerCase()))
+      );
+
+      const handleImport = async (file)=>{
+        const text = await file.text();
+        const obj = safeParseJSON(text, null);
+        if (!obj){ alert('File không hợp lệ'); return; }
+        if (obj && obj.userData && obj.exportedAt){
+          alert('Đây là file backup dữ liệu. Vui lòng import kết quả (.json) do học sinh xuất.');
+          return;
+        }
+        onImport(obj);
+        if (fileRef.current) fileRef.current.value='';
+      };
+
+      const exportCSV = ()=>{
+        if (!filtered.length){ alert('Không có dữ liệu để xuất.'); return; }
+        download(`bang-diem-${Date.now()}.csv`, toCSV(filtered), 'text/csv');
+      };
+
+      return (
+        <section className="max-w-6xl mx-auto px-4 mt-8 mb-16">
+          <div className="rounded-3xl p-6 bg-white/80 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800">
+            <div className="flex flex-col sm:flex-row sm:items-end gap-3 justify-between">
+              <div>
+                <h2 className="text-xl font-bold">Bảng điểm</h2>
+                <p className="text-sm text-slate-600 dark:text-slate-300">Tổng hợp kết quả làm bài. Không cho phép xoá trên giao diện.</p>
+              </div>
+              <div className="flex items-center gap-2">
+                <select value={filterLevel} onChange={(e)=>setFilterLevel(e.target.value)} className="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm">
+                  <option value="">Tất cả cấp độ</option>
+                  {LEVELS.map(l => <option key={l} value={l}>{l}</option>)}
+                </select>
+                <input value={search} onChange={(e)=>setSearch(e.target.value)} placeholder="Tìm theo tên học sinh" className="px-3 py-2 rounded-xl border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-sm" />
+                <button onClick={exportCSV} className="px-3 py-2 rounded-xl text-sm font-semibold border border-slate-300 dark:border-slate-700">Xuất CSV</button>
+              </div>
+            </div>
+
+            <div className="mt-4 flex items-center gap-3">
+              <input ref={fileRef} type="file" accept=".json" onChange={(e)=>{const f=e.target.files?.[0]; if (f) handleImport(f);} } className="text-sm" />
+              {/* Không có nút Xoá tất cả */}
+            </div>
+
+            <div className="mt-4 overflow-x-auto">
+              <table className="min-w-[760px] w-full text-sm">
+                <thead>
+                  <tr className="bg-slate-50 dark:bg-slate-800/60 text-slate-600 dark:text-slate-300">
+                    <th className="p-3 text-left">Ngày</th>
+                    <th className="p-3 text-left">Học sinh</th>
+                    <th className="p-3 text-left">Nhóm</th>
+                    <th className="p-3 text-left">Cấp độ</th>
+                    <th className="p-3 text-left">Học phần</th>
+                    <th className="p-3 text-left">Điểm</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {filtered.length ? filtered.map(a => (
+                    <tr key={a.id} className="border-t border-slate-100 dark:border-slate-800">
+                      <td className="p-3 text-slate-600 dark:text-slate-300">{new Date(a.date).toLocaleString()}</td>
+                      <td className="p-3 font-medium">{a.studentName}</td>
+                      <td className="p-3">{a.group || '-'}</td>
+                      <td className="p-3">{a.level}</td>
+                      <td className="p-3">{a.moduleTitle}</td>
+                      <td className="p-3">{a.correct}/{a.total} ({Math.round(a.percent)}%)</td>
+                    </tr>
+                  )) : (
+                    <tr><td className="p-4 text-slate-500" colSpan={6}>Chưa có dữ liệu. Hãy để học sinh làm bài trên máy này hoặc import .json.</td></tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+      );
+    }
+
+    // ---------------------------- Ad Modal (overlay center) ----------------------------
+    function AdModal({ imageUrl }){
+      const [open, setOpen] = useState(true); // mở khi vào trang
+      if (!open) return null;
+      return (
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/70">
+          <div className="relative">
+            <button onClick={()=>setOpen(false)} aria-label="Đóng" className="absolute -top-3 -right-3 w-8 h-8 rounded-full bg-white text-slate-700 font-bold shadow">×</button>
+            <a href={imageUrl} target="_blank" rel="noopener">
+              <img src={imageUrl} alt="Quảng cáo" className="max-w-[90vw] max-h-[80vh] w-[560px] h-auto rounded-lg shadow-2xl border border-slate-200" />
+            </a>
+          </div>
+        </div>
+      );
+    }
+
+    function App(){
+      const { getLevel, addModule, userData } = useAppData();
+      const { attempts, addAttempt, importAttempts } = useAttempts();
+      const [selectedLevel, setSelectedLevel] = useState("A1.2");
+      const [viewing, setViewing] = useState(null);
+      const [openModule, setOpenModule] = useState(null);
+      const [showScores, setShowScores] = useState(false);
+
+      const exportBackup = ()=>{
+        const payload = { exportedAt: new Date().toISOString(), userData, attempts };
+        download(`sws-web-backup-${Date.now()}.json`, JSON.stringify(payload,null,2));
+      };
+      const handleAdd = (lvl,mod)=>{ if (lvl==='__ATTEMPT__') { addAttempt(mod); return; } addModule(lvl,mod); };
+
+      return (
+        <div className="min-h-screen bg-gradient-to-b from-white to-slate-50 dark:from-slate-950 dark:to-slate-900 text-slate-900 dark:text-slate-100">
+          {/* QUẢNG CÁO Ở GIỮA MÀN HÌNH */}
+          <AdModal imageUrl="https://scontent.fsgn5-7.fna.fbcdn.net/v/t39.30808-6/503852813_1004884235181670_7620276517936939577_n.jpg?_nc_cat=106&ccb=1-7&_nc_sid=cc71e4&_nc_eui2=AeHIFBFdlR01yJrYHZNUqQ19PRghE4cCVf49GCEThwJV_lsjYsJsLGG6DAdtUkhTkgfQd2C530XBOCOua6mirOHD&_nc_ohc=CiJUtSuTMNEQ7kNvwHQD3h6&_nc_oc=AdngYS6XM1CqO_gDLs6urobfIJrIKUPsf5oWdhTM_YGStKdMQUR4eaoVWFylNemsOBY&_nc_zt=23&_nc_ht=scontent.fsgn5-7.fna&_nc_gid=RWfU0A4beKJZ9Jpg5LjvtQ&oh=00_AfWtjX4bmyktLZZOr2zgRuv3nktpaTwUE4IaRjrqAhPcrA&oe=68AA49B7" />
+
+          <Header onExport={exportBackup} onToggleScores={()=>setShowScores(s=>!s)} showScores={showScores} />
+
+          {showScores ? (
+            <Scoreboard attempts={attempts} onImport={importAttempts} />
+          ) : viewing ? (
+            <LevelView level={viewing} data={getLevel(viewing)} onBack={()=>{ setViewing(null); setOpenModule(null); }} onAddModule={handleAdd} onOpenModule={setOpenModule} openModule={openModule} />
+          ) : (
+            <>
+              <section className="max-w-6xl mx-auto px-4 mt-8">
+                <div className="rounded-3xl p-6 bg-gradient-to-r from-sky-500/10 via-fuchsia-500/10 to-emerald-500/10 border border-slate-200 dark:border-slate-800">
+                  <h2 className="text-xl font-bold">Chọn cấp độ để bắt đầu</h2>
+                  <p className="text-sm text-slate-600 dark:text-slate-300 mt-1">Bạn có thể tải bài tập (.json/.csv) cho từng cấp độ. Điểm được lưu trên máy này. Xem trong <em>Bảng điểm</em>.</p>
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {LEVELS.map(lvl => (
+                      <button key={lvl} onClick={()=>{ setSelectedLevel(lvl); setViewing(lvl); }} className={cls("px-4 py-2 rounded-2xl font-semibold text-sm border shadow-sm", lvl===selectedLevel?"bg-slate-900 text-white border-slate-900 dark:bg-white dark:text-slate-900":"bg-white dark:bg-slate-800 border-slate-200 dark:border-slate-700")}>{lvl}</button>
+                    ))}
+                  </div>
+                </div>
+              </section>
+
+              <section className="max-w-6xl mx-auto px-4 mt-8 mb-16">
+                <h3 className="text-lg font-bold">Gợi ý bắt đầu nhanh</h3>
+                <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                  <ModuleCard module={DEFAULT_DATA["A1.2"].modules[0]} onOpen={()=>{ setSelectedLevel("A1.2"); setViewing("A1.2"); setOpenModule(DEFAULT_DATA["A1.2"].modules[0]); }} />
+                  <div className="rounded-2xl p-5 bg-white/80 dark:bg-slate-900/60 border border-slate-200 dark:border-slate-800">
+                    <h4 className="text-lg font-bold">Tải bài tập của bạn</h4>
+                    <p className="text-sm text-slate-600 dark:text-slate-300">Vào một cấp độ bất kỳ rồi dùng khung <em>Upload</em> để thêm module (JSON/CSV).</p>
+                    <ul className="list-disc ml-5 mt-2 text-sm text-slate-600 dark:text-slate-300 space-y-1">
+                      <li>CSV: <code>question,choices,answer,explanation,type</code> (choices ngăn bằng <code>|</code>)</li>
+                      <li>JSON: mảng câu hỏi hoặc {"{ title, exercises:[...] }"}</li>
+                      <li>Xuất backup JSON ở góc trên (bao gồm cả bảng điểm).</li>
+                    </ul>
+                  </div>
+                </div>
+              </section>
+            </>
+          )}
+
+          <footer className="border-t border-slate-200 dark:border-slate-800 mt-16">
+            <div className="max-w-6xl mx-auto px-4 py-6 text-xs text-slate-500 dark:text-slate-400">
+              SWS WEB • Local-first • {new Date().getFullYear()}
+            </div>
+          </footer>
+        </div>
+      );
+    }
+
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+  </script>
+</body>
+</html>
